@@ -1,0 +1,21 @@
+# Installs inso from the Insomnia GitHub release.
+# (kong/setup-inso@v2 looks for inso-linux-<ver>.tar.xz; since 12.x the asset is inso-linux-x64-<ver>.tar.xz.)
+name: Setup inso
+description: Install the inso CLI
+inputs:
+  inso-version:
+    description: inso version, e.g. 12.4.0
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        V: ${{ inputs.inso-version }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/inso"
+        gh release download "core@$V" -R Kong/insomnia -p "inso-linux-x64-$V.tar.xz" -O "$RUNNER_TEMP/inso.tar.xz"
+        tar -xJf "$RUNNER_TEMP/inso.tar.xz" -C "$RUNNER_TEMP/inso"
+        echo "$RUNNER_TEMP/inso" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/inso/inso" --version
