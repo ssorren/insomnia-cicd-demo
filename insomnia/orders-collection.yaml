@@ -1,6 +1,6 @@
+type: collection.insomnia.rest/5.0
 # Insomnia collection (v5 export). Import it into the Insomnia app, or run it headless with inso:
 #   inso run collection "Orders API - Consumer Contract" -w insomnia/orders-collection.yaml -e mock --ci
-type: collection.insomnia.rest/5.0
 name: Orders API - Consumer Contract
 meta:
   id: wrk_orderscontract0000000000000001
