@@ -57,11 +57,11 @@ paths:
                 data:
                   - id: ORD-1001
                     item: espresso-beans
-                    quantity: 2
+                    qty: 2
                     status: shipped
                   - id: ORD-1002
                     item: pour-over-kettle
-                    quantity: 1
+                    qty: 1
                     status: pending
                 total: 2
     post:
@@ -85,7 +85,7 @@ paths:
               example:
                 id: ORD-1003
                 item: burr-grinder
-                quantity: 1
+                qty: 1
                 status: pending
   /orders/{orderId}:
     get:
@@ -111,32 +111,32 @@ paths:
               example:
                 id: ORD-1001
                 item: espresso-beans
-                quantity: 2
+                qty: 2
                 status: shipped
 components:
   schemas:
     NewOrder:
       type: object
       additionalProperties: false
-      required: [item, quantity]
+      required: [item, qty]
       properties:
         item:
           type: string
           minLength: 1
-        quantity:
+        qty:
           type: integer
           minimum: 1
           maximum: 50
     Order:
       type: object
-      required: [id, item, quantity, status]
+      required: [id, item, qty, status]
       properties:
         id:
           type: string
           pattern: "^ORD-[0-9]{4}$"
         item:
           type: string
-        quantity:
+        qty:
           type: integer
         status:
           type: string
