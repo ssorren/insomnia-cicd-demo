@@ -125,6 +125,7 @@ run as containers on the runner. To turn on the `deploy` job, add:
 | Secret | `ORDERS_API_TOKEN` | bearer token, if the gateway enforces auth |
 
 ## Gotchas found while building this
+- The **Insomnia app** only recognises a v5 export if the file starts with `type: `. A leading `#` comment makes the import fail with "No importers found for file". `inso` does not check this.
 - `inso lint spec` uses the `.spectral*` file **next to the spec file**. Lint the plain OpenAPI file:
   linting an Insomnia export file "passes" with only an unrecognized-format warning.
 - In inso 12.4, override a built-in Spectral rule with the short form (`operation-tags: error`).
