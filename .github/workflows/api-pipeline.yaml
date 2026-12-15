@@ -41,6 +41,7 @@ jobs:
       - uses: kong/setup-deck@v1
         with: { deck-version: "${{ env.DECK_VERSION }}" }
       - uses: astral-sh/setup-uv@v10.4.2
+        with: { enable-cache: false }   # one small script, nothing worth caching
 
       - name: Start Insomnia mock server, seed routes from spec examples
         run: scripts/pipeline.sh mock
