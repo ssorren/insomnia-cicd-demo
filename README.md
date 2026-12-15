@@ -21,7 +21,7 @@ through Kong Gateway. Bad specs and breaking changes are stopped in the pull req
 | 3. Contract | `inso run collection -e mock` | the API no longer gives the consumer what it needs |
 | 4. Build | `deck file openapi2kong` + `deck file validate` | the generated gateway config is invalid |
 | 5. Gateway | ephemeral Kong (DB-less) + `inso run collection -e gateway` | the API behaves differently through the gateway |
-| 6. Deploy | `deck gateway sync` to Konnect + smoke test (GitHub Actions only, `main`) | the live deployment fails the same collection |
+| 6. Deploy | `deck gateway sync` to Konnect (GitHub Actions, `main`), then `scripts/pipeline.sh konnect` runs the same collection through the Konnect-managed data plane | the diff or sync fails, or the live data plane fails the collection |
 
 ## Files
 
@@ -117,17 +117,28 @@ scripts/pipeline.sh down       # teardown
 
 ## Wiring up GitHub Actions
 
-Push this folder as the root of a repo. The `lint` and `test` jobs need no secrets: the mock and Kong
-run as containers on the runner. To turn on the `deploy` job, add:
+The `lint` and `test` jobs need no secrets: the mock and Kong run as containers on the runner.
 
-| Kind | Name | Example |
+The `deploy` job (push to `main` or a manual run) syncs `build/kong.yaml` to the Konnect control plane
+**`insomnia-cicd-demo`** with `deck gateway diff` + `deck gateway sync --select-tag orders-api-cicd`.
+A data plane on the presenter's laptop is connected to that control plane, so the config CI deploys
+goes live there. The smoke test then runs locally, because GitHub can't reach a laptop:
+
+```bash
+scripts/pipeline.sh mock konnect   # mock up, local DP pulls config from Konnect, same 9 tests through it
+```
+
+| Kind | Name | Value |
 |---|---|---|
-| Variable | `KONNECT_CONTROL_PLANE_NAME` | `orders-cicd` (**use a dedicated CP**: sync is scoped to tag `orders-api-cicd`) |
+| Variable | `KONNECT_CONTROL_PLANE_NAME` | `insomnia-cicd-demo` |
 | Variable | `KONNECT_ADDR` | `https://us.api.konghq.com` |
-| Variable | `ORDERS_UPSTREAM_URL` | the real backend, e.g. `https://orders.internal:8443/` |
-| Variable | `GATEWAY_URL` | your data plane's proxy URL |
-| Secret | `KONNECT_TOKEN` | Konnect PAT or system account token |
-| Secret | `ORDERS_API_TOKEN` | bearer token, if the gateway enforces auth |
+| Variable | `ORDERS_UPSTREAM_URL` | `http://mockbin:8080/bin/mock_0d3e5a1c0ffee0000000000000000001` (the mock, as the local DP sees it) |
+| Secret | `KONNECT_TOKEN` | Konnect PAT or system-account token: `gh secret set KONNECT_TOKEN` |
+| Variable (optional) | `GATEWAY_URL` | only for a gateway GitHub can reach; turns on the in-CI smoke test |
+| Secret (optional) | `ORDERS_API_TOKEN` | bearer token, if that gateway enforces auth |
+
+**Local data plane setup** (not in git): `certs/tls.crt` + `certs/tls.key` (pinned to the control plane)
+and `certs/konnect.env` with `KONNECT_CP_HOST` / `KONNECT_TP_HOST` from the control plane's overview page.
 
 ## Gotchas found while building this
 - The **Insomnia app** only recognises a v5 export if the file starts with `type: `. A leading `#` comment makes the import fail with "No importers found for file". `inso` does not check this.

@@ -5,7 +5,7 @@
 #   scripts/pipeline.sh lint mock    # run some stages
 #   scripts/pipeline.sh down         # stop the mock server and gateway
 #
-# Stages: lint -> mock -> contract -> build -> gateway
+# Stages: lint -> mock -> contract -> build -> gateway   (+ konnect: after CI has deployed)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,6 +15,7 @@ WORKSPACE="Orders API - Consumer Contract"
 COMPOSE="docker compose -f mock/docker-compose.yaml"
 MOCK_URL=${MOCK_URL:-http://localhost:8900}
 GATEWAY_URL=${GATEWAY_URL:-http://localhost:8910}
+KONNECT_DP_URL=${KONNECT_DP_URL:-http://localhost:8920}
 MOCK_ID=mock_0d3e5a1c0ffee0000000000000000001
 REPORTER=${REPORTER:-spec}
 mkdir -p build
@@ -80,9 +81,25 @@ gateway() {
   ok "same contract holds through Kong (spec-defined plugins applied)"
 }
 
+konnect() {
+  stage "6. Konnect: local data plane gets the config CI deployed, SAME tests through it"
+  [ -f certs/konnect.env ] || { echo "certs/konnect.env missing (see README: Wiring up GitHub Actions)" >&2; exit 1; }
+  set -a; . certs/konnect.env; set +a
+  run $COMPOSE --profile konnect up -d konnect-dp
+  echo "waiting for the config from Konnect (the deploy job must have run at least once)..."
+  for _ in $(seq 1 90); do
+    [ "$(curl -s -o /dev/null -w '%{http_code}' "$KONNECT_DP_URL/orders")" = 200 ] && break; sleep 2
+  done
+  quiet run inso run collection "$WORKSPACE" -w "$COLLECTION" -e gateway --ci -r "$REPORTER" \
+    --env-var "base_url=$KONNECT_DP_URL"
+  echo "${B}\$ curl -i $KONNECT_DP_URL/orders/ORD-1001${R}"
+  curl -si "$KONNECT_DP_URL/orders/ORD-1001" | grep -iE '^(HTTP|x-correlation-id|ratelimit-limit|x-mocked-by|via):?'
+  ok "config deployed by CI to Konnect is live on the data plane"
+}
+
 down() {
   stage "Teardown"
-  run $COMPOSE --profile gateway down
+  run $COMPOSE --profile gateway --profile konnect down
 }
 
 stages=("$@"); [ ${#stages[@]} -eq 0 ] && stages=(lint mock contract build gateway)

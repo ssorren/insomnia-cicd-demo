@@ -34,3 +34,31 @@ services:
     ports:
       - "127.0.0.1:8910:8000"
     depends_on: [mockbin]
+
+  # Data plane connected to the Konnect control plane "insomnia-cicd-demo". It gets its config
+  # from Konnect (pushed there by the GitHub Actions deploy job), not from a local file.
+  # Needs certs/tls.crt, certs/tls.key and certs/konnect.env. Start: scripts/pipeline.sh konnect
+  konnect-dp:
+    image: ${KONNECT_DP_IMAGE:-kong/kong-gateway:3.12}
+    profiles: [konnect]
+    environment:
+      KONG_ROLE: data_plane
+      KONG_DATABASE: "off"
+      KONG_KONNECT_MODE: "on"
+      KONG_VITALS: "off"
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_CLUSTER_MTLS: pki
+      KONG_CLUSTER_CONTROL_PLANE: ${KONNECT_CP_HOST:-unset}:443
+      KONG_CLUSTER_SERVER_NAME: ${KONNECT_CP_HOST:-unset}
+      KONG_CLUSTER_TELEMETRY_ENDPOINT: ${KONNECT_TP_HOST:-unset}:443
+      KONG_CLUSTER_TELEMETRY_SERVER_NAME: ${KONNECT_TP_HOST:-unset}
+      KONG_CLUSTER_CERT: /certs/tls.crt
+      KONG_CLUSTER_CERT_KEY: /certs/tls.key
+      KONG_LUA_SSL_TRUSTED_CERTIFICATE: system
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_STATUS_LISTEN: 0.0.0.0:8100
+    volumes:
+      - ../certs:/certs:ro
+    ports:
+      - "127.0.0.1:8920:8000"
+    depends_on: [mockbin]

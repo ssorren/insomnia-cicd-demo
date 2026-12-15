@@ -73,7 +73,7 @@ jobs:
       DECK_KONNECT_TOKEN: ${{ secrets.KONNECT_TOKEN }}
       DECK_KONNECT_ADDR: ${{ vars.KONNECT_ADDR || 'https://us.api.konghq.com' }}
       DECK_KONNECT_CONTROL_PLANE_NAME: ${{ vars.KONNECT_CONTROL_PLANE_NAME }}
-      UPSTREAM_URL: ${{ vars.ORDERS_UPSTREAM_URL }}       # the real backend
+      UPSTREAM_URL: ${{ vars.ORDERS_UPSTREAM_URL }}       # backend, as the data plane sees it
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-inso
@@ -86,7 +86,10 @@ jobs:
         run: deck gateway diff build/kong.yaml --select-tag orders-api-cicd
       - name: deck gateway sync
         run: deck gateway sync build/kong.yaml --select-tag orders-api-cicd
+      # Only when the gateway is reachable from GitHub (set the GATEWAY_URL variable).
+      # The demo's data plane runs on a laptop, so its smoke test is `scripts/pipeline.sh konnect`.
       - name: Smoke test through the real gateway (same Insomnia collection)
+        if: vars.GATEWAY_URL != ''
         run: |
           inso run collection "Orders API - Consumer Contract" -w insomnia/orders-collection.yaml \
             -e gateway --ci --env-var "base_url=${{ vars.GATEWAY_URL }}" \
