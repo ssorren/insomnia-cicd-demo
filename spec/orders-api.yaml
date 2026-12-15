@@ -1,0 +1,153 @@
+openapi: 3.0.3
+info:
+  title: Orders API
+  version: 1.1.0
+  description: |
+    Orders API used for the Insomnia CI/CD demo. Every operation carries an
+    example response, which the pipeline turns into Insomnia mock routes so
+    consumers can build and test before the backend exists.
+  contact:
+    name: Orders Platform Team
+    email: orders-team@example.com
+servers:
+  - url: http://localhost:8000
+    description: Kong Gateway (local data plane)
+# Gateway policy lives with the spec: decK's openapi2kong turns these into Kong plugins.
+x-kong-plugin-correlation-id:
+  config:
+    header_name: X-Correlation-ID
+    generator: uuid
+    echo_downstream: true
+x-kong-plugin-rate-limiting:
+  config:
+    minute: 120
+    policy: local
+tags:
+  - name: orders
+    description: Order lifecycle
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      summary: List orders
+      description: Returns orders, optionally filtered by status.
+      tags: [orders]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, shipped, delivered]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: A page of orders
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderList"
+              example:
+                data:
+                  - id: ORD-1001
+                    item: espresso-beans
+                    quantity: 2
+                    status: shipped
+                  - id: ORD-1002
+                    item: pour-over-kettle
+                    quantity: 1
+                    status: pending
+                total: 2
+    post:
+      operationId: createOrder
+      summary: Create an order
+      description: Creates a new order in the pending state.
+      tags: [orders]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewOrder"
+      responses:
+        "201":
+          description: Order created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+              example:
+                id: ORD-1003
+                item: burr-grinder
+                quantity: 1
+                status: pending
+  /orders/{orderId}:
+    get:
+      operationId: getOrder
+      summary: Get one order
+      description: Returns a single order by id.
+      tags: [orders]
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^ORD-[0-9]{4}$"
+          example: ORD-1001
+      responses:
+        "200":
+          description: The order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+              example:
+                id: ORD-1001
+                item: espresso-beans
+                quantity: 2
+                status: shipped
+components:
+  schemas:
+    NewOrder:
+      type: object
+      additionalProperties: false
+      required: [item, quantity]
+      properties:
+        item:
+          type: string
+          minLength: 1
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 50
+    Order:
+      type: object
+      required: [id, item, quantity, status]
+      properties:
+        id:
+          type: string
+          pattern: "^ORD-[0-9]{4}$"
+        item:
+          type: string
+        quantity:
+          type: integer
+        status:
+          type: string
+          enum: [pending, shipped, delivered]
+    OrderList:
+      type: object
+      required: [data, total]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Order"
+        total:
+          type: integer

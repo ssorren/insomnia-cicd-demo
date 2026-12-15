@@ -1,0 +1,36 @@
+# Self-hosted Insomnia mock server (insomnia-mockbin) + Redis.
+# Same images the GitHub Actions pipeline runs as service containers.
+name: insomnia-mock
+services:
+  redis:
+    image: redis:7-alpine
+  mockbin:
+    image: ghcr.io/kong/insomnia-mockbin-self-hosted:v2.1.6
+    platform: linux/amd64          # image is amd64-only; runs emulated on Apple Silicon
+    environment:
+      MOCKBIN_PORT: "8080"
+      MOCKBIN_REDIS: redis://redis:6379
+    ports:
+      - "127.0.0.1:8900:8080"
+    depends_on: [redis]
+
+  # Ephemeral Kong Gateway (DB-less), loaded with the config decK generates from the spec.
+  # Started only by the "gateway" stage of the pipeline: docker compose --profile gateway up -d
+  kong:
+    # 3.12 runs in free mode without a license. Newer Enterprise images (3.16) go READ ONLY
+    # without one: set KONG_IMAGE and KONG_LICENSE_DATA to use them.
+    image: ${KONG_IMAGE:-kong/kong-gateway:3.12}
+    profiles: [gateway]
+    environment:
+      KONG_LICENSE_DATA: ${KONG_LICENSE_DATA:-}
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yaml
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: "off"
+      KONG_STATUS_LISTEN: 0.0.0.0:8100
+    volumes:
+      - ../build/kong.yaml:/kong/kong.yaml:ro
+    ports:
+      - "127.0.0.1:8910:8000"
+    depends_on: [mockbin]

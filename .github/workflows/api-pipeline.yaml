@@ -1,0 +1,92 @@
+# Orders API pipeline: Insomnia (inso) quality gates + Insomnia mock server + Kong Gateway.
+#
+#   lint ──► contract tests vs Insomnia mock ──► build Kong config ──► same tests through
+#            (no backend needed)                 (decK from the spec)  an ephemeral Kong
+#                                                                          │
+#                                         main only, if Konnect is set up ─┴─► deploy to Konnect + smoke test
+#
+# Every stage calls scripts/pipeline.sh, so what runs here is exactly what runs on a laptop.
+name: Orders API pipeline
+
+on:
+  pull_request:
+    paths: ["spec/**", "insomnia/**", "scripts/**", "mock/**", ".github/workflows/api-pipeline.yaml"]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  INSO_VERSION: 12.4.0
+  DECK_VERSION: 1.69.0
+  REPORTER: spec
+
+jobs:
+  lint:
+    name: 1 · Lint spec (API governance)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: kong/setup-inso@v2
+        with: { inso-version: "${{ env.INSO_VERSION }}" }
+      - run: scripts/pipeline.sh lint
+
+  test:
+    name: 2 · Mock + contract tests + gateway
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: kong/setup-inso@v2
+        with: { inso-version: "${{ env.INSO_VERSION }}" }
+      - uses: kong/setup-deck@v1
+        with: { deck-version: "${{ env.DECK_VERSION }}" }
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Start Insomnia mock server, seed routes from spec examples
+        run: scripts/pipeline.sh mock
+      - name: Contract tests vs mock (inso run collection)
+        run: scripts/pipeline.sh contract
+      - name: Build Kong config from spec (deck file openapi2kong)
+        run: scripts/pipeline.sh build
+      - name: Ephemeral Kong Gateway + same contract tests
+        run: scripts/pipeline.sh gateway
+
+      - name: Mock server logs (on failure)
+        if: failure()
+        run: docker compose -f mock/docker-compose.yaml --profile gateway logs --tail 100
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orders-api-build
+          path: |
+            build/kong.yaml
+            insomnia/orders-mock.yaml
+
+  deploy:
+    name: 3 · Deploy to Konnect + smoke test
+    needs: test
+    # Runs only on main, and only once the repo has Konnect settings (Settings → Variables).
+    if: github.ref == 'refs/heads/main' && vars.KONNECT_CONTROL_PLANE_NAME != ''
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      DECK_KONNECT_TOKEN: ${{ secrets.KONNECT_TOKEN }}
+      DECK_KONNECT_ADDR: ${{ vars.KONNECT_ADDR || 'https://us.api.konghq.com' }}
+      DECK_KONNECT_CONTROL_PLANE_NAME: ${{ vars.KONNECT_CONTROL_PLANE_NAME }}
+      UPSTREAM_URL: ${{ vars.ORDERS_UPSTREAM_URL }}       # the real backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: kong/setup-inso@v2
+        with: { inso-version: "${{ env.INSO_VERSION }}" }
+      - uses: kong/setup-deck@v1
+        with: { deck-version: "${{ env.DECK_VERSION }}" }
+      - name: Build Kong config pointing at the real backend
+        run: scripts/pipeline.sh build
+      - name: deck gateway diff
+        run: deck gateway diff build/kong.yaml --select-tag orders-api-cicd
+      - name: deck gateway sync
+        run: deck gateway sync build/kong.yaml --select-tag orders-api-cicd
+      - name: Smoke test through the real gateway (same Insomnia collection)
+        run: |
+          inso run collection "Orders API - Consumer Contract" -w insomnia/orders-collection.yaml \
+            -e gateway --ci --env-var "base_url=${{ vars.GATEWAY_URL }}" \
+            --env-var "token=${{ secrets.ORDERS_API_TOKEN }}" -r "$REPORTER"

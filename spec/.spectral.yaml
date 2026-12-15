@@ -1,0 +1,18 @@
+# API governance rules enforced by `inso lint spec` in the pipeline.
+extends: ["spectral:oas"]
+rules:
+  # Built-in rules, promoted to errors (short form: inso rejects the object form for overrides)
+  operation-operationId: error
+  operation-tags: error
+  info-contact: error
+  operation-description: warn
+
+  # Custom rule: every 2xx JSON response needs an example, because the example becomes the mock.
+  success-response-needs-example:
+    description: Every 2xx JSON response needs an example (it feeds the mock server).
+    message: "{{path}} has no example, so it can't be mocked"
+    severity: error
+    given: "$.paths[*][*].responses[?(@property.match(/^2/))].content['application/json']"
+    then:
+      field: example
+      function: truthy

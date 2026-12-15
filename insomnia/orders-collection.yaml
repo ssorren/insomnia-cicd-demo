@@ -1,0 +1,119 @@
+# Insomnia collection (v5 export). Import it into the Insomnia app, or run it headless with inso:
+#   inso run collection "Orders API - Consumer Contract" -w insomnia/orders-collection.yaml -e mock --ci
+type: collection.insomnia.rest/5.0
+name: Orders API - Consumer Contract
+meta:
+  id: wrk_orderscontract0000000000000001
+  description: >-
+    The checkout team's expectations of the Orders API. The same requests and tests run
+    against the Insomnia mock (before the backend exists) and against Kong Gateway (after deploy).
+collection:
+  - name: Orders
+    meta:
+      id: fld_orders00000000000000000000001
+      sortKey: -3
+    children:
+      - name: List orders
+        meta:
+          id: req_listorders0000000000000000001
+          sortKey: -3
+        url: "{{ _.base_url }}/orders"
+        method: GET
+        headers:
+          - name: Authorization
+            value: "Bearer {{ _.token }}"
+        scripts:
+          afterResponse: |-
+            const body = insomnia.response.json();
+            insomnia.test("returns 200", () => {
+              insomnia.expect(insomnia.response.code).to.eql(200);
+            });
+            insomnia.test("returns a list with a total", () => {
+              insomnia.expect(body.data).to.be.an("array");
+              insomnia.expect(body.total).to.be.a("number");
+            });
+            insomnia.test("every order has the fields checkout renders", () => {
+              body.data.forEach((o) => {
+                insomnia.expect(o.id).to.match(/^ORD-[0-9]{4}$/);
+                insomnia.expect(o.item).to.be.a("string");
+                insomnia.expect(o.quantity).to.be.a("number");
+                insomnia.expect(o.status).to.be.oneOf(["pending", "shipped", "delivered"]);
+              });
+            });
+      - name: Get order
+        meta:
+          id: req_getorder000000000000000000001
+          sortKey: -2
+        url: "{{ _.base_url }}/orders/{{ _.order_id }}"
+        method: GET
+        headers:
+          - name: Authorization
+            value: "Bearer {{ _.token }}"
+        scripts:
+          afterResponse: |-
+            const o = insomnia.response.json();
+            insomnia.test("returns 200", () => {
+              insomnia.expect(insomnia.response.code).to.eql(200);
+            });
+            insomnia.test("returns the order that was asked for", () => {
+              insomnia.expect(o.id).to.eql(insomnia.environment.get("order_id"));
+            });
+            insomnia.test("order has quantity and status", () => {
+              insomnia.expect(o.quantity).to.be.a("number");
+              insomnia.expect(o.status).to.be.oneOf(["pending", "shipped", "delivered"]);
+            });
+      - name: Create order
+        meta:
+          id: req_createorder000000000000000001
+          sortKey: -1
+        url: "{{ _.base_url }}/orders"
+        method: POST
+        headers:
+          - name: Content-Type
+            value: application/json
+          - name: Authorization
+            value: "Bearer {{ _.token }}"
+        body:
+          mimeType: application/json
+          text: |-
+            {
+              "item": "moka-pot",
+              "quantity": 3
+            }
+        scripts:
+          afterResponse: |-
+            const o = insomnia.response.json();
+            insomnia.test("returns 201 Created", () => {
+              insomnia.expect(insomnia.response.code).to.eql(201);
+            });
+            insomnia.test("echoes what we ordered", () => {
+              insomnia.expect(o.item).to.eql("moka-pot");
+              insomnia.expect(o.quantity).to.eql(3);
+            });
+            insomnia.test("new orders start as pending with an id", () => {
+              insomnia.expect(o.id).to.match(/^ORD-[0-9]{4}$/);
+              insomnia.expect(o.status).to.eql("pending");
+            });
+environments:
+  name: Base Environment
+  meta:
+    id: env_ordersbase00000000000000000001
+  data: {}
+  subEnvironments:
+    - name: mock
+      meta:
+        id: env_ordersmock00000000000000000001
+        sortKey: 1
+      data:
+        base_url: http://localhost:8900/bin/mock_0d3e5a1c0ffee0000000000000000001
+        token: not-checked-by-the-mock
+        order_id: ORD-1001
+    - name: gateway
+      meta:
+        id: env_ordersgateway000000000000000001
+        sortKey: 2
+      data:
+        # Ephemeral Kong from the pipeline. For a real gateway: --env-var base_url=... --env-var token=...
+        base_url: http://localhost:8910
+        token: not-checked-in-the-ephemeral-gateway
+        order_id: ORD-1001
