@@ -13,6 +13,10 @@ POST routes echo the request body back with Liquid templates, so the mock behave
 like a real create endpoint (e.g. {{ req.body.item }}).
 
 Usage: uv run scripts/seed-mock.py [--spec spec/orders-api.yaml] [--mock-url http://localhost:8900]
+
+The Insomnia app gives an imported mock server a new id. To make the mock work from
+inside the app too, seed that id as well (find it in the mock server's URL in the app):
+  uv run scripts/seed-mock.py --mock-id mock_<id-from-the-app> --no-export
 """
 import argparse, json, os, re, sys, urllib.request
 import yaml
@@ -114,11 +118,17 @@ if __name__ == "__main__":
     ap.add_argument("--spec", default="spec/orders-api.yaml")
     ap.add_argument("--mock-url", default=os.environ.get("MOCK_URL", "http://localhost:8900"))
     ap.add_argument("--export", default="insomnia/orders-mock.yaml")
+    ap.add_argument("--mock-id", default=MOCK_ID, help="mock server id to seed (default: the pipeline's)")
+    ap.add_argument("--no-export", action="store_true", help="don't rewrite the mock export file")
     a = ap.parse_args()
+    if not re.fullmatch(r"mock_[a-f0-9]{32}", a.mock_id):
+        sys.exit("--mock-id must look like mock_<32 lowercase hex chars>")
+    MOCK_ID = a.mock_id
     SPEC = yaml.safe_load(open(a.spec))
     routes = build_routes(SPEC)
     for r in routes:
         upsert(a.mock_url, r)
         print(f"  mocked {r['method']:<6} {r['name']:<20} -> {r['statusCode']}  ({r['operationId']})")
-    write_export(routes, a.mock_url, a.export)
+    if not a.no_export:
+        write_export(routes, a.mock_url, a.export)
     print(f"\nMock base URL: {a.mock_url}/bin/{MOCK_ID}")

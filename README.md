@@ -51,7 +51,12 @@ scripts/scenario.sh reset
 scripts/pipeline.sh            # warm up: pulls images, all green
 ```
 In the Insomnia app: **Import** `insomnia/orders-collection.yaml` and `insomnia/orders-mock.yaml`.
-Under Preferences, the mock server setting should allow a self-hosted URL (`http://localhost:8900`).
+The app gives the imported mock server a **new id** (shown in the mock server's URL in the app). The
+pipeline only seeds its own id, so seed the app's id too, or the mock looks empty from inside the app:
+```bash
+uv run scripts/seed-mock.py --mock-id mock_<id-from-the-app> --no-export
+```
+Redis has no volume, so after `scripts/pipeline.sh down` run `scripts/pipeline.sh mock` and this again.
 
 ### 1. Tell: the problem (1 min)
 "The checkout team is blocked on the Orders team. When the backend does land, a renamed field breaks
