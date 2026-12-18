@@ -42,78 +42,29 @@ Apple Silicon (slow first start, fine after that). About 600 MB of Docker memory
 
 ---
 
-## Demo script (~15 min)
-
-### 0. Before the call
+## Run it locally
 ```bash
-cd insomnia-cicd
-scripts/scenario.sh reset
-scripts/pipeline.sh            # warm up: pulls images, all green
+scripts/pipeline.sh                      # all stages: lint, mock, contract, build, gateway
+scripts/pipeline.sh lint mock contract   # or any subset of stages
+scripts/pipeline.sh down                 # teardown
 ```
-In the Insomnia app: **Import** `insomnia/orders-collection.yaml` and `insomnia/orders-mock.yaml`.
-The app gives the imported mock server a **new id** (shown in the mock server's URL in the app). The
-pipeline only seeds its own id, so seed the app's id too, or the mock looks empty from inside the app:
+
+**In the Insomnia app:** import `insomnia/orders-collection.yaml` and `insomnia/orders-mock.yaml`.
+The app gives the imported mock server a new id (you can see it in the mock server's URL, after `/bin/`).
+The pipeline only seeds its own id, so seed the app's id too, or the mock looks empty from inside the app:
 ```bash
 uv run scripts/seed-mock.py --mock-id mock_<id-from-the-app> --no-export
 ```
 Redis has no volume, so after `scripts/pipeline.sh down` run `scripts/pipeline.sh mock` and this again.
 
-### 1. Tell: the problem (1 min)
-"The checkout team is blocked on the Orders team. When the backend does land, a renamed field breaks
-checkout in production. We want both teams working off one contract, with the pipeline enforcing it."
-
-### 2. Show: design to mock, in Insomnia (4 min)
-1. Open `spec/orders-api.yaml`. Point at the **examples**: they're the mock data. Point at
-   `x-kong-plugin-*`: gateway policy lives with the spec.
-2. In Insomnia, open **Orders API Mock**. The routes came straight from the spec examples.
-3. Open the **Orders API - Consumer Contract** collection, `mock` environment, and **Send** *Create order*.
-   The mock echoes `moka-pot` / `3` back: the response is templated (`{{ req.body.item }}`), not static.
-4. Show the **Tests** tab (after-response scripts). These are the checkout team's expectations.
-   Use the **Collection Runner** to run all of them: 9/9 green, and no backend exists.
-
-### 3. Show: the same thing headless with `inso` (3 min)
+**See the gates fail:** `scripts/scenario.sh` breaks the spec on purpose.
 ```bash
-scripts/pipeline.sh lint mock contract
-```
-"Same collection, same tests, no UI. This is what runs in CI." Open
-`.github/workflows/api-pipeline.yaml`: every step is one `inso`, `deck` or `pipeline.sh` line.
-
-### 4. Show: the gates catching problems (5 min)
-**Governance:** someone adds an endpoint without an example (so it can't be mocked):
-```bash
-scripts/scenario.sh no-example
-scripts/pipeline.sh lint          # ❌ success-response-needs-example ... exit 1
-```
-**Breaking change:** the Orders team renames `quantity` to `qty`. The spec is still valid, so lint passes:
-```bash
-scripts/scenario.sh breaking
-scripts/pipeline.sh lint mock contract   # lint ✅, mock serves the new shape, contract ❌ 3 failed
-```
-"The mock already serves the new shape, and the checkout team's contract fails. In a PR, this is a red
-check before a line of backend code was written or anything was deployed."
-```bash
+scripts/scenario.sh no-example && scripts/pipeline.sh lint             # governance rule fails
+scripts/scenario.sh breaking   && scripts/pipeline.sh lint mock contract # lint passes, contract fails 3/9
 scripts/scenario.sh reset
 ```
+Pull request #1 shows the breaking change as a red check in GitHub Actions.
 
-### 5. Show: through the gateway (2 min)
-```bash
-scripts/pipeline.sh build gateway
-```
-decK builds Kong config from the spec. A throwaway Kong starts with **the mock as its upstream**, and
-the **same collection** runs again through it. Note `X-Correlation-ID` and `RateLimit-*` on the
-response: those plugins came from the spec. On `main`, the `deploy` job syncs the same file to Konnect
-and runs the same collection as a smoke test.
-
-### 6. Tell: recap (1 min)
-- One spec gives you the mock, the gateway config, and the docs.
-- One Insomnia collection is the design-time test, the CI gate, and the post-deploy smoke test.
-- `inso` is the bridge from the desktop app to the pipeline: `lint spec`, `run collection`, `run test`.
-
-```bash
-scripts/pipeline.sh down       # teardown
-```
-
----
 
 ## Wiring up GitHub Actions
 
@@ -121,8 +72,8 @@ The `lint` and `test` jobs need no secrets: the mock and Kong run as containers 
 
 The `deploy` job (push to `main` or a manual run) syncs `build/kong.yaml` to the Konnect control plane
 **`insomnia-cicd-demo`** with `deck gateway diff` + `deck gateway sync --select-tag orders-api-cicd`.
-A data plane on the presenter's laptop is connected to that control plane, so the config CI deploys
-goes live there. The smoke test then runs locally, because GitHub can't reach a laptop:
+A local data plane is connected to that control plane, so the config CI deploys
+goes live there. The smoke test then runs locally, because GitHub can't reach a local machine:
 
 ```bash
 scripts/pipeline.sh mock konnect   # mock up, local DP pulls config from Konnect, same 9 tests through it
